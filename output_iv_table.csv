@@ -1,0 +1,21 @@
+feature,iv,n_bins,predictive_power
+status,0.6299955850116544,4,Suspiciously strong
+credit_history,0.25200198337539675,5,Medium
+savings,0.22131056750588313,5,Medium
+duration,0.18378489787887523,5,Medium
+property,0.1386107580417404,4,Medium
+employment_duration,0.1385327302935344,5,Medium
+purpose,0.12899234151902653,10,Medium
+other_installment_plans,0.11757906559613955,3,Medium
+housing,0.10270559863401597,3,Medium
+foreign_worker,0.06570500860633996,2,Weak
+amount,0.06362614695195902,5,Weak
+age,0.046711800915082556,5,Weak
+personal_status_sex,0.039472325703312265,4,Weak
+installment_rate,0.032591259641884945,4,Weak
+other_debtors,0.02588596035263359,3,Weak
+job,0.02382706328039937,4,Weak
+number_credits,0.004323481062932713,4,Not predictive
+telephone,0.002855489187388961,2,Not predictive
+present_residence,0.0020193395874572593,4,Not predictive
+people_liable,0.0002380728093942624,2,Not predictive

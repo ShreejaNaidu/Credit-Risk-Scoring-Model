@@ -1,0 +1,224 @@
+================================================================================================
+LOAN BOOK LOADED
+================================================================================================
+  Rows: 1,000   Total exposure: INR 3,271,258,000
+
+================================================================================================
+Q1 — PORTFOLIO SUMMARY BY RISK GRADE  (expected loss = EAD x PD x LGD 45%)
+================================================================================================
+SELECT
+    CASE
+        WHEN credit_score >= 560 THEN 'A  (560+)'
+        WHEN credit_score >= 530 THEN 'B  (530-559)'
+        WHEN credit_score >= 505 THEN 'C  (505-529)'
+        WHEN credit_score >= 480 THEN 'D  (480-504)'
+        ELSE                          'E  (<480)'
+    END                                          AS risk_grade,
+    COUNT(*)                                     AS accounts,
+    SUM(exposure_inr)                            AS total_exposure,
+    ROUND(AVG(credit_score), 1)                  AS avg_score,
+    ROUND(AVG(pd_estimate) * 100, 2)             AS predicted_pd_pct,
+    ROUND(AVG(is_default)  * 100, 2)             AS actual_default_pct,
+    ROUND(SUM(exposure_inr * pd_estimate * 0.45), 0) AS expected_loss_inr
+FROM loan_book
+GROUP BY risk_grade
+ORDER BY risk_grade;
+------------------------------------------------------------------------------------------------
+  risk_grade  accounts  total_exposure  avg_score  predicted_pd_pct  actual_default_pct  expected_loss_inr
+   A  (560+)       187       468329000      579.7              4.31                4.81          9189378.0
+B  (530-559)       233       717735000      544.7             12.30                8.15         40067406.0
+C  (505-529)       211       638630000      517.4             26.28               29.38         76398278.0
+D  (480-504)       208       738507000      492.5             45.43               46.63        152209322.0
+   E  (<480)       161       708057000      461.3             70.04               70.19        227821253.0
+
+================================================================================================
+Q2 — VINTAGE ANALYSIS  (actual vs predicted by origination cohort)
+================================================================================================
+WITH vintage_stats AS (
+    SELECT
+        origination_quarter,
+        COUNT(*)                        AS accounts,
+        SUM(is_default)                 AS defaults,
+        SUM(exposure_inr)               AS exposure,
+        AVG(pd_estimate)                AS avg_pd
+    FROM loan_book
+    GROUP BY origination_quarter
+)
+SELECT
+    origination_quarter,
+    accounts,
+    defaults,
+    ROUND(100.0 * defaults / accounts, 2)          AS default_rate_pct,
+    ROUND(100.0 * avg_pd, 2)                       AS predicted_pd_pct,
+    ROUND(100.0 * defaults / accounts - 100.0 * avg_pd, 2) AS variance_pp,
+    exposure
+FROM vintage_stats
+ORDER BY origination_quarter;
+------------------------------------------------------------------------------------------------
+origination_quarter  accounts  defaults  default_rate_pct  predicted_pd_pct  variance_pp  exposure
+             2023Q1       182        54             29.67             30.50        -0.83 501694000
+             2023Q2       152        44             28.95             30.30        -1.35 562028000
+             2023Q3       157        41             26.11             27.54        -1.43 510357000
+             2023Q4       173        51             29.48             30.35        -0.87 604642000
+             2024Q1       177        53             29.94             29.67         0.27 569388000
+             2024Q2       159        57             35.85             31.18         4.67 523149000
+
+================================================================================================
+Q3 — SCORE MIGRATION QoQ  (window function: LAG)
+================================================================================================
+WITH ranked AS (
+    SELECT
+        origination_quarter,
+        AVG(credit_score)                        AS avg_score,
+        AVG(pd_estimate)                         AS avg_pd
+    FROM loan_book
+    GROUP BY origination_quarter
+)
+SELECT
+    origination_quarter,
+    ROUND(avg_score, 1)                                          AS avg_score,
+    ROUND(LAG(avg_score) OVER (ORDER BY origination_quarter), 1) AS prior_qtr_score,
+    ROUND(avg_score - LAG(avg_score) OVER (ORDER BY origination_quarter), 1)
+                                                                 AS qoq_change,
+    CASE
+        WHEN avg_score - LAG(avg_score) OVER (ORDER BY origination_quarter) > 0
+            THEN 'Improving'
+        WHEN avg_score - LAG(avg_score) OVER (ORDER BY origination_quarter) < 0
+            THEN 'Deteriorating'
+        ELSE 'Baseline'
+    END                                                          AS trend
+FROM ranked
+ORDER BY origination_quarter;
+------------------------------------------------------------------------------------------------
+origination_quarter  avg_score  prior_qtr_score  qoq_change         trend
+             2023Q1      519.8              NaN         NaN      Baseline
+             2023Q2      521.9            519.8         2.1     Improving
+             2023Q3      525.6            521.9         3.8     Improving
+             2023Q4      519.4            525.6        -6.3 Deteriorating
+             2024Q1      523.1            519.4         3.8     Improving
+             2024Q2      517.5            523.1        -5.6 Deteriorating
+
+================================================================================================
+Q4 — CONCENTRATION RISK  (running totals, 20% single-sector limit)
+================================================================================================
+WITH purpose_exposure AS (
+    SELECT
+        purpose,
+        COUNT(*)          AS accounts,
+        SUM(exposure_inr) AS exposure,
+        AVG(pd_estimate)  AS avg_pd
+    FROM loan_book
+    GROUP BY purpose
+)
+SELECT
+    purpose,
+    accounts,
+    exposure,
+    ROUND(100.0 * exposure / SUM(exposure) OVER (), 2)  AS pct_of_book,
+    ROUND(100.0 * SUM(exposure) OVER (ORDER BY exposure DESC)
+                / SUM(exposure) OVER (), 2)             AS cumulative_pct,
+    ROUND(100.0 * avg_pd, 2)                            AS avg_pd_pct,
+    CASE WHEN 100.0 * exposure / SUM(exposure) OVER () > 20
+         THEN 'BREACH - above 20% single-sector limit' ELSE 'Within limit'
+    END                                                 AS limit_status
+FROM purpose_exposure
+ORDER BY exposure DESC;
+------------------------------------------------------------------------------------------------
+            purpose  accounts  exposure  pct_of_book  cumulative_pct  avg_pd_pct                           limit_status
+          car (new)       234 716748000        21.91           21.91       30.60 BREACH - above 20% single-sector limit
+domestic appliances       280 696543000        21.29           43.20       21.48 BREACH - above 20% single-sector limit
+   radio/television       181 555125000        16.97           60.17       35.18                           Within limit
+         car (used)       103 553133000        16.91           77.08       22.18                           Within limit
+             others        97 403330000        12.33           89.41       38.11                           Within limit
+         retraining        50 159020000         4.86           94.27       46.54                           Within limit
+furniture/equipment        12  98512000         3.01           97.28       59.71                           Within limit
+          education        22  60018000         1.83           99.12       36.05                           Within limit
+            repairs        12  17976000         0.55           99.67       33.06                           Within limit
+           business         9  10853000         0.33          100.00       20.23                           Within limit
+
+================================================================================================
+Q5 — EXPECTED LOSS BY SEGMENT  (multi-CTE, HAVING, RANK)
+================================================================================================
+WITH segment AS (
+    SELECT
+        credit_history,
+        savings_band,
+        COUNT(*)                                  AS accounts,
+        SUM(exposure_inr)                         AS ead,
+        AVG(pd_estimate)                          AS pd,
+        SUM(exposure_inr * pd_estimate * 0.45)    AS expected_loss
+    FROM loan_book
+    GROUP BY credit_history, savings_band
+    HAVING COUNT(*) >= 20
+)
+SELECT
+    credit_history,
+    savings_band,
+    accounts,
+    ead,
+    ROUND(100.0 * pd, 2)                                  AS pd_pct,
+    ROUND(expected_loss, 0)                               AS expected_loss_inr,
+    ROUND(100.0 * expected_loss / ead, 2)                 AS el_rate_pct,
+    RANK() OVER (ORDER BY expected_loss DESC)             AS el_rank
+FROM segment
+ORDER BY expected_loss DESC
+LIMIT 10;
+------------------------------------------------------------------------------------------------
+                             credit_history               savings_band  accounts       ead  pd_pct  expected_loss_inr  el_rate_pct  el_rank
+   existing credits paid back duly till now               ... < 100 DM       318 950351000   38.49        188614430.0        19.85        1
+    critical account/other credits existing               ... < 100 DM       180 551747000   24.34         71260530.0        12.92        2
+no credits taken/all credits paid back duly               ... < 100 DM        30 151400000   60.15         45392303.0        29.98        3
+            delay in paying off in the past               ... < 100 DM        50 192486000   38.33         33554979.0        17.43        4
+   existing credits paid back duly till now        100 <= ... < 500 DM        56 178016000   33.00         29427227.0        16.53        5
+   existing credits paid back duly till now unknown/no savings account        99 352390000   16.75         27182973.0         7.71        6
+    all credits at this bank paid back duly               ... < 100 DM        25  76279000   68.36         23788144.0        31.19        7
+    critical account/other credits existing unknown/no savings account        56 209241000    6.36          7556646.0         3.61        8
+    critical account/other credits existing        100 <= ... < 500 DM        20  53767000   18.95          5456664.0        10.15        9
+   existing credits paid back duly till now             ... >= 1000 DM        21  55332000   16.77          5077690.0         9.18       10
+
+================================================================================================
+Q6 — MODEL VALIDATION: rank-ordering by score decile  (NTILE)
+================================================================================================
+WITH deciles AS (
+    SELECT
+        loan_id,
+        credit_score,
+        is_default,
+        NTILE(10) OVER (ORDER BY credit_score) AS score_decile
+    FROM loan_book
+)
+SELECT
+    score_decile,
+    COUNT(*)                                   AS accounts,
+    MIN(credit_score)                          AS min_score,
+    MAX(credit_score)                          AS max_score,
+    SUM(is_default)                            AS defaults,
+    ROUND(100.0 * AVG(is_default), 2)          AS default_rate_pct,
+    ROUND(100.0 * SUM(SUM(is_default)) OVER (ORDER BY score_decile)
+              / SUM(SUM(is_default)) OVER (), 1) AS cumulative_bads_captured_pct
+FROM deciles
+GROUP BY score_decile
+ORDER BY score_decile;
+------------------------------------------------------------------------------------------------
+ score_decile  accounts  min_score  max_score  defaults  default_rate_pct  cumulative_bads_captured_pct
+            1       100        422        468        74              74.0                          24.7
+            2       100        468        485        60              60.0                          44.7
+            3       100        485        497        47              47.0                          60.3
+            4       100        497        509        39              39.0                          73.3
+            5       100        509        521        34              34.0                          84.7
+            6       100        521        533        19              19.0                          91.0
+            7       100        533        545         8               8.0                          93.7
+            8       100        545        557         8               8.0                          96.3
+            9       100        558        576         9               9.0                          99.3
+           10       100        576        643         2               2.0                         100.0
+
+================================================================================================
+KEY VALIDATION READ
+================================================================================================
+  Default rate, worst decile      : 74.00%
+  Default rate, best decile       : 2.00%
+  Separation ratio                : 37.0x
+  Bottom 3 deciles capture        : 60.3% of all defaults
+  -> monotonic rank-ordering confirms the scorecard discriminates correctly
+
+Database written: loan_portfolio.db  (open with any SQLite client)

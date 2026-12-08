@@ -1,0 +1,90 @@
+==============================================================================
+1. DATA
+==============================================================================
+Total applications      : 1,000
+Train / Test split      : 700 / 300
+Overall default rate    : 30.00%
+Train default rate      : 30.00%
+Test  default rate      : 30.00%
+
+==============================================================================
+2. INFORMATION VALUE — feature ranking
+==============================================================================
+                feature     iv  n_bins    predictive_power
+                 status 0.6300       4 Suspiciously strong
+         credit_history 0.2520       5              Medium
+                savings 0.2213       5              Medium
+               duration 0.1838       5              Medium
+               property 0.1386       4              Medium
+    employment_duration 0.1385       5              Medium
+                purpose 0.1290      10              Medium
+other_installment_plans 0.1176       3              Medium
+                housing 0.1027       3              Medium
+         foreign_worker 0.0657       2                Weak
+                 amount 0.0636       5                Weak
+                    age 0.0467       5                Weak
+    personal_status_sex 0.0395       4                Weak
+       installment_rate 0.0326       4                Weak
+          other_debtors 0.0259       3                Weak
+                    job 0.0238       4                Weak
+         number_credits 0.0043       4      Not predictive
+              telephone 0.0029       2      Not predictive
+      present_residence 0.0020       4      Not predictive
+          people_liable 0.0002       2      Not predictive
+
+Features retained (IV >= 0.02): 16 of 20
+
+==============================================================================
+3. MODEL PERFORMANCE
+==============================================================================
+Metric             Train        Test
+------------------------------------
+AUC               0.8238      0.8000
+Gini              0.6475      0.6000
+KS                0.5231      0.5190
+
+Overfit gap (train-test AUC): 0.0238
+
+==============================================================================
+4. SCORECARD SCALING
+==============================================================================
+PDO=20, Base Score=600 at 50:1 odds
+Factor=28.8539  Offset=487.1229
+Test score range: 424 – 626 (mean 521)
+
+==============================================================================
+5. RISK GRADES (test set) — rank-ordering check
+==============================================================================
+           accounts  defaults  actual_dr  predicted_pd  avg_score  expected_loss_inr
+grade                                                                               
+A (best)         60         4     0.0667        0.0497   576.1000       335,719.0000
+B                57         8     0.1404        0.1205   545.2632       772,952.0000
+C                59        10     0.1695        0.2307   522.6102     1,531,363.0000
+D                64        28     0.4375        0.4076   498.6562     2,934,490.0000
+E (worst)        60        40     0.6667        0.6633   466.5000     4,477,326.0000
+
+==============================================================================
+6. CUT-OFF ANALYSIS — approve above score X
+==============================================================================
+  Cutoff  Approved  Approval%  BadRate%  BadsAvoided
+----------------------------------------------------
+     424       300     100.0%     30.0%            0
+     467       272      90.7%     25.7%           20
+     486       240      80.0%     20.8%           40
+     498       212      70.7%     17.0%           54
+     509       181      60.3%     13.8%           65
+     521       150      50.0%     10.7%           74
+
+==============================================================================
+HEADLINE NUMBERS FOR RESUME
+==============================================================================
+  n_applications      : 1000
+  default_rate        : 0.3
+  features_screened   : 20
+  features_retained   : 16
+  auc_train           : 0.8238
+  auc_test            : 0.8
+  gini_test           : 0.6
+  ks_test             : 0.519
+  score_min           : 424
+  score_max           : 626
